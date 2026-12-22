@@ -4,81 +4,153 @@ local Lighting = game:GetService("Lighting")
 local CoreGui = game:GetService("CoreGui")
 
 local LP = Players.LocalPlayer
-local HAS_DRAWING = (type(Drawing) == "table") and (type(Drawing.new) == "function")
+
+local THEME = {
+	Neon = Color3.fromRGB(0, 174, 255),
+	NeonSoft = Color3.fromRGB(145, 226, 255),
+	NeonDeep = Color3.fromRGB(10, 42, 74),
+	BgTop = Color3.fromRGB(14, 22, 36),
+	BgBottom = Color3.fromRGB(8, 12, 20),
+	CardOff = Color3.fromRGB(21, 31, 46),
+	CardOn = Color3.fromRGB(16, 56, 92),
+	Text = Color3.fromRGB(235, 245, 255),
+	Muted = Color3.fromRGB(156, 184, 210),
+	OffBg = Color3.fromRGB(54, 20, 28),
+	OffFg = Color3.fromRGB(255, 145, 155),
+}
 
 local CFG = {
 	ESP = true,
-	TeamCheck = true,
-	Box = true,
+	RivalOnly = true,
 	Dist = true,
-	MaxDist = 800,
-	Aimbot = false,
-	AimFOV = 280,
-	AimSmooth = 0.65,
+	MaxDist = 600,
+	MinForwardDot = 0.05,
+	FullScreenArea = true, -- cobre a tela inteira para reagir na hora
 	AutoShoot = false,
-	TriggerDelay = 0,
-	HitboxRadius = 48,
 	FPSBoost = false,
-	Col = Color3.fromRGB(0, 255, 140),
-	AimCol = Color3.fromRGB(255, 80, 80),
 }
 
--- Evita duplicar GUI em reexecuções
+pcall(function()
+	RunService:UnbindFromRenderStep("XitMobileAim")
+	RunService:UnbindFromRenderStep("BandidoFastAim")
+	RunService:UnbindFromRenderStep("BandidoCamAssist")
+end)
+
 local GuiParent = (gethui and gethui()) or CoreGui
-local oldGui = GuiParent:FindFirstChild("XitHub_Gui")
+local oldGui = GuiParent:FindFirstChild("BandidoDanca_Gui")
 if oldGui then
 	oldGui:Destroy()
 end
 
--- ================= MENU PRINCIPAL + JANELA LATERAL =================
+-- ================= UI AZUL (bandido não dança dança) =================
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "XitHub_Gui"
+Gui.Name = "BandidoDanca_Gui"
 Gui.ResetOnSpawn = false
 Gui.Parent = GuiParent
 
+local function round(inst, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r)
+	c.Parent = inst
+	return c
+end
+
+local function stroke(inst, col, th)
+	local s = Instance.new("UIStroke")
+	s.Color = col
+	s.Thickness = th or 1
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = inst
+	return s
+end
+
+-- Botão pequeno OFF / ON (arrastável)
+local QuickAutoBtn = Instance.new("TextButton")
+QuickAutoBtn.Name = "QuickAutoOffOn"
+QuickAutoBtn.Size = UDim2.new(0, 56, 0, 28)
+QuickAutoBtn.Position = UDim2.new(0.5, -28, 0.78, 0)
+QuickAutoBtn.Font = Enum.Font.GothamBold
+QuickAutoBtn.TextSize = 11
+QuickAutoBtn.Text = "OFF"
+QuickAutoBtn.Active = true
+QuickAutoBtn.Draggable = true
+QuickAutoBtn.Parent = Gui
+round(QuickAutoBtn, 7)
+local QuickStroke = stroke(QuickAutoBtn, THEME.OffFg, 1.2)
+
+-- Botão MENU (arrastável)
 local ToggleBtn = Instance.new("TextButton")
-ToggleBtn.Name = "MobileToggle"
-ToggleBtn.Size = UDim2.new(0, 84, 0, 34)
-ToggleBtn.Position = UDim2.new(0, 12, 0.5, -17)
-ToggleBtn.BackgroundColor3 = Color3.fromRGB(20, 24, 28)
-ToggleBtn.TextColor3 = Color3.fromRGB(0, 255, 140)
+ToggleBtn.Name = "MenuToggle"
+ToggleBtn.Size = UDim2.new(0, 82, 0, 32)
+ToggleBtn.Position = UDim2.new(0, 12, 0.5, -16)
+ToggleBtn.BackgroundColor3 = THEME.BgTop
+ToggleBtn.TextColor3 = THEME.NeonSoft
 ToggleBtn.Font = Enum.Font.GothamBold
-ToggleBtn.TextSize = 12
+ToggleBtn.TextSize = 11
 ToggleBtn.Text = "MENU"
 ToggleBtn.Active = true
 ToggleBtn.Draggable = true
 ToggleBtn.Parent = Gui
-Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(0, 8)
+round(ToggleBtn, 8)
+stroke(ToggleBtn, THEME.Neon, 1.2)
 
+-- Janela principal
 local Main = Instance.new("Frame")
-Main.Name = "Main"
-Main.Size = UDim2.new(0, 236, 0, 310)
-Main.Position = UDim2.new(0, 106, 0.5, -155)
-Main.BackgroundColor3 = Color3.fromRGB(16, 18, 22)
+Main.Name = "MainPanel"
+Main.Size = UDim2.new(0, 246, 0, 268)
+Main.Position = UDim2.new(0, 104, 0.5, -134)
+Main.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 Main.BorderSizePixel = 0
+Main.Visible = false
 Main.Active = true
 Main.Draggable = true
 Main.Parent = Gui
-Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 10)
+round(Main, 12)
+stroke(Main, THEME.Neon, 1.4)
 
-local Stroke = Instance.new("UIStroke")
-Stroke.Color = Color3.fromRGB(0, 255, 140)
-Stroke.Thickness = 1.5
-Stroke.Parent = Main
+local grad = Instance.new("UIGradient")
+grad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, THEME.BgTop),
+	ColorSequenceKeypoint.new(1, THEME.BgBottom),
+})
+grad.Rotation = 90
+grad.Parent = Main
+
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, -16, 0, 42)
+Header.Position = UDim2.new(0, 8, 0, 6)
+Header.BackgroundColor3 = THEME.NeonDeep
+Header.BackgroundTransparency = 0.35
+Header.BorderSizePixel = 0
+Header.Parent = Main
+round(Header, 9)
+stroke(Header, Color3.fromRGB(45, 130, 210), 1)
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, -16, 0, 34)
-Title.Position = UDim2.new(0, 8, 0, 6)
+Title.Size = UDim2.new(1, -14, 0, 22)
+Title.Position = UDim2.new(0, 7, 0, 3)
 Title.BackgroundTransparency = 1
-Title.Text = "Xit Hub 3 em 1 (Mobile)"
-Title.TextColor3 = Color3.fromRGB(255, 255, 255)
-Title.Font = Enum.Font.GothamBold
-Title.TextSize = 14
-Title.Parent = Main
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Text = "bandido não dança dança"
+Title.TextColor3 = THEME.NeonSoft
+Title.Font = Enum.Font.GothamBlack
+Title.TextSize = 13
+Title.Parent = Header
+
+local StatusLbl = Instance.new("TextLabel")
+StatusLbl.Size = UDim2.new(1, -14, 0, 16)
+StatusLbl.Position = UDim2.new(0, 7, 0, 22)
+StatusLbl.BackgroundTransparency = 1
+StatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+StatusLbl.Text = "Tela cheia | Auto: OFF"
+StatusLbl.TextColor3 = THEME.Muted
+StatusLbl.Font = Enum.Font.GothamMedium
+StatusLbl.TextSize = 10
+StatusLbl.Parent = Header
 
 local List = Instance.new("Frame")
-List.Size = UDim2.new(1, -16, 1, -48)
-List.Position = UDim2.new(0, 8, 0, 42)
+List.Size = UDim2.new(1, -16, 1, -60)
+List.Position = UDim2.new(0, 8, 0, 54)
 List.BackgroundTransparency = 1
 List.Parent = Main
 
@@ -87,215 +159,146 @@ Layout.Padding = UDim.new(0, 6)
 Layout.SortOrder = Enum.SortOrder.LayoutOrder
 Layout.Parent = List
 
+local function syncAutoBtn()
+	local on = CFG.AutoShoot
+	QuickAutoBtn.Text = on and "ON" or "OFF"
+	QuickAutoBtn.BackgroundColor3 = on and THEME.CardOn or THEME.OffBg
+	QuickAutoBtn.TextColor3 = on and THEME.NeonSoft or THEME.OffFg
+	QuickStroke.Color = on and THEME.Neon or THEME.OffFg
+end
+
+QuickAutoBtn.MouseButton1Click:Connect(function()
+	CFG.AutoShoot = not CFG.AutoShoot
+	syncAutoBtn()
+end)
+
 ToggleBtn.MouseButton1Click:Connect(function()
 	Main.Visible = not Main.Visible
 end)
 
--- Janela lateral do Auto Shoot
-local ShootWin = Instance.new("Frame")
-ShootWin.Name = "AutoShootWindow"
-ShootWin.Size = UDim2.new(0, 204, 0, 136)
-ShootWin.Position = UDim2.new(0, 352, 0.5, -68)
-ShootWin.BackgroundColor3 = Color3.fromRGB(18, 21, 26)
-ShootWin.BorderSizePixel = 0
-ShootWin.Visible = false
-ShootWin.Active = true
-ShootWin.Draggable = true
-ShootWin.Parent = Gui
-Instance.new("UICorner", ShootWin).CornerRadius = UDim.new(0, 10)
-
-local ShootStroke = Instance.new("UIStroke")
-ShootStroke.Color = Color3.fromRGB(255, 80, 80)
-ShootStroke.Thickness = 1.5
-ShootStroke.Parent = ShootWin
-
-local ShootTitle = Instance.new("TextLabel")
-ShootTitle.Size = UDim2.new(1, -42, 0, 30)
-ShootTitle.Position = UDim2.new(0, 10, 0, 4)
-ShootTitle.BackgroundTransparency = 1
-ShootTitle.TextXAlignment = Enum.TextXAlignment.Left
-ShootTitle.Text = "Auto Shoot"
-ShootTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
-ShootTitle.Font = Enum.Font.GothamBold
-ShootTitle.TextSize = 13
-ShootTitle.Parent = ShootWin
-
-local CloseShootBtn = Instance.new("TextButton")
-CloseShootBtn.Size = UDim2.new(0, 28, 0, 28)
-CloseShootBtn.Position = UDim2.new(1, -34, 0, 5)
-CloseShootBtn.BackgroundColor3 = Color3.fromRGB(55, 24, 28)
-CloseShootBtn.TextColor3 = Color3.fromRGB(255, 120, 120)
-CloseShootBtn.Font = Enum.Font.GothamBold
-CloseShootBtn.TextSize = 13
-CloseShootBtn.Text = "X"
-CloseShootBtn.Parent = ShootWin
-Instance.new("UICorner", CloseShootBtn).CornerRadius = UDim.new(0, 6)
-
-local ShootStateBtn = Instance.new("TextButton")
-ShootStateBtn.Size = UDim2.new(1, -20, 0, 38)
-ShootStateBtn.Position = UDim2.new(0, 10, 0, 44)
-ShootStateBtn.Font = Enum.Font.GothamBold
-ShootStateBtn.TextSize = 12
-ShootStateBtn.Parent = ShootWin
-Instance.new("UICorner", ShootStateBtn).CornerRadius = UDim.new(0, 7)
-
-local ShootInfo = Instance.new("TextLabel")
-ShootInfo.Size = UDim2.new(1, -20, 0, 36)
-ShootInfo.Position = UDim2.new(0, 10, 0, 90)
-ShootInfo.BackgroundTransparency = 1
-ShootInfo.TextWrapped = true
-ShootInfo.Text = "Sem delay (Tool:Activate)"
-ShootInfo.TextColor3 = Color3.fromRGB(185, 195, 205)
-ShootInfo.Font = Enum.Font.Gotham
-ShootInfo.TextSize = 11
-ShootInfo.Parent = ShootWin
-
-local refreshAutoShootUI
-
-local function setAutoShoot(state)
-	CFG.AutoShoot = state
-	if refreshAutoShootUI then
-		refreshAutoShootUI()
-	end
-end
-
-CloseShootBtn.MouseButton1Click:Connect(function()
-	setAutoShoot(false)
-	ShootWin.Visible = false
-end)
-
-ShootStateBtn.MouseButton1Click:Connect(function()
-	setAutoShoot(not CFG.AutoShoot)
-end)
-
 local function addToggle(key, labelText, order)
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, 0, 0, 36)
+	btn.Size = UDim2.new(1, 0, 0, 34)
 	btn.LayoutOrder = order
-	btn.Font = Enum.Font.GothamSemibold
-	btn.TextSize = 12
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 11
 	btn.Parent = List
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 7)
+	round(btn, 8)
+	local s = stroke(btn, THEME.CardOff, 1)
 
 	local function refresh()
 		local active = CFG[key]
-		btn.Text = string.format("%s: %s", labelText, active and "ON" or "OFF")
-		btn.BackgroundColor3 = active and Color3.fromRGB(24, 52, 40) or Color3.fromRGB(34, 38, 46)
-		btn.TextColor3 = active and Color3.fromRGB(0, 255, 140) or Color3.fromRGB(210, 215, 220)
+		btn.Text = string.format("%s  •  %s", labelText, active and "ON" or "OFF")
+		btn.BackgroundColor3 = active and THEME.CardOn or THEME.CardOff
+		btn.TextColor3 = active and THEME.NeonSoft or THEME.Muted
+		s.Color = active and THEME.Neon or Color3.fromRGB(40, 56, 76)
 	end
 
 	btn.MouseButton1Click:Connect(function()
 		CFG[key] = not CFG[key]
 		refresh()
 	end)
-
 	refresh()
 end
 
-addToggle("ESP", "ESP", 1)
-addToggle("Aimbot", "Aimbot (Auto)", 2)
+addToggle("ESP", "ESP Rival Neon", 1)
+addToggle("RivalOnly", "Filtro Rival", 2)
+addToggle("Dist", "Distância", 3)
+addToggle("FullScreenArea", "Área Tela Cheia", 4)
+addToggle("FPSBoost", "FPS Boost", 5)
+syncAutoBtn()
 
-local AutoShootBtn = Instance.new("TextButton")
-AutoShootBtn.Size = UDim2.new(1, 0, 0, 36)
-AutoShootBtn.LayoutOrder = 3
-AutoShootBtn.Font = Enum.Font.GothamBold
-AutoShootBtn.TextSize = 12
-AutoShootBtn.Parent = List
-Instance.new("UICorner", AutoShootBtn).CornerRadius = UDim.new(0, 7)
-
-refreshAutoShootUI = function()
-	local active = CFG.AutoShoot
-	AutoShootBtn.Text = active and "Auto Shoot: ON" or "Auto Shoot"
-	AutoShootBtn.BackgroundColor3 = active and Color3.fromRGB(66, 26, 30) or Color3.fromRGB(34, 38, 46)
-	AutoShootBtn.TextColor3 = active and Color3.fromRGB(255, 110, 110) or Color3.fromRGB(230, 235, 240)
-
-	ShootStateBtn.Text = active and "ATIVADO (Desativar)" or "DESATIVADO (Ativar)"
-	ShootStateBtn.BackgroundColor3 = active and Color3.fromRGB(32, 92, 58) or Color3.fromRGB(78, 30, 34)
-	ShootStateBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+-- ================= FILTRO DE RIVAL =================
+local function getRoleTag(player)
+	local char = player.Character
+	local bp = player:FindFirstChildOfClass("Backpack")
+	local function scan(box)
+		if not box then return nil end
+		for _, item in ipairs(box:GetChildren()) do
+			if item:IsA("Tool") then
+				local n = string.lower(item.Name)
+				if string.find(n, "knife") or string.find(n, "faca") or string.find(n, "murder") then
+					return "murder"
+				end
+				if string.find(n, "gun") or string.find(n, "revolver") or string.find(n, "sheriff") or string.find(n, "pistol") then
+					return "sheriff"
+				end
+			end
+		end
+		return nil
+	end
+	return scan(char) or scan(bp)
 end
 
-AutoShootBtn.MouseButton1Click:Connect(function()
-	ShootWin.Visible = not ShootWin.Visible
-	if ShootWin.Visible then
-		setAutoShoot(true)
+local function isRival(player)
+	if not player or player == LP then return false end
+	if not CFG.RivalOnly then return true end
+
+	if LP.Team and player.Team then
+		return LP.Team ~= player.Team
 	end
-end)
 
-refreshAutoShootUI()
+	local myRole = getRoleTag(LP)
+	local theirRole = getRoleTag(player)
+	if myRole and theirRole then
+		return myRole ~= theirRole
+	end
 
-addToggle("TeamCheck", "Team Check", 4)
-addToggle("Box", "Box", 5)
-addToggle("Dist", "Distância", 6)
-addToggle("FPSBoost", "FPS Boost", 7)
+	return true
+end
 
--- Indicador central de mira
-local AimDot = Instance.new("Frame")
-AimDot.Size = UDim2.new(0, 12, 0, 12)
-AimDot.AnchorPoint = Vector2.new(0.5, 0.5)
-AimDot.Position = UDim2.new(0.5, 0, 0.5, 0)
-AimDot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-AimDot.BackgroundTransparency = 0.55
-AimDot.BorderSizePixel = 0
-AimDot.Parent = Gui
-Instance.new("UICorner", AimDot).CornerRadius = UDim.new(1, 0)
+local function getAliveParts(player)
+	local char = player.Character
+	if not char then return nil, nil, nil end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local root = char:FindFirstChild("HumanoidRootPart")
+	local head = char:FindFirstChild("Head") or root
+	if not hum or hum.Health <= 0 or not root or not head then
+		return nil, nil, nil
+	end
+	return char, root, head
+end
 
--- ================= ESP (1 ENTRADA POR JOGADOR) =================
+-- ================= ESP NEON AZUL =================
 local ESP = {}
 
 local function clearESP(player)
-	local entry = ESP[player]
-	if not entry then return end
-	if entry.highlight then entry.highlight:Destroy() end
-	if entry.billboard then entry.billboard:Destroy() end
-	if entry.box then pcall(function() entry.box:Remove() end) end
+	local e = ESP[player]
+	if not e then return end
+	if e.highlight then e.highlight:Destroy() end
+	if e.billboard then e.billboard:Destroy() end
 	ESP[player] = nil
 end
 
 local function ensureESP(player)
 	if player == LP or ESP[player] then return end
 
-	local highlight = Instance.new("Highlight")
-	highlight.Name = "XitHL_" .. player.Name
-	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-	highlight.FillTransparency = 0.72
-	highlight.OutlineTransparency = 0
-	highlight.FillColor = CFG.Col
-	highlight.OutlineColor = CFG.Col
-	highlight.Enabled = false
-	highlight.Parent = Gui
+	local hl = Instance.new("Highlight")
+	hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	hl.FillTransparency = 0.25
+	hl.OutlineTransparency = 0
+	hl.FillColor = THEME.Neon
+	hl.OutlineColor = THEME.NeonSoft
+	hl.Enabled = false
+	hl.Parent = Gui
 
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "XitESP_" .. player.Name
-	billboard.AlwaysOnTop = true
-	billboard.Size = UDim2.new(0, 150, 0, 30)
-	billboard.StudsOffset = Vector3.new(0, 3.3, 0)
-	billboard.Enabled = false
-	billboard.Parent = Gui
+	local bb = Instance.new("BillboardGui")
+	bb.AlwaysOnTop = true
+	bb.Size = UDim2.new(0, 150, 0, 26)
+	bb.StudsOffset = Vector3.new(0, 3.2, 0)
+	bb.Enabled = false
+	bb.Parent = Gui
 
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, 0, 1, 0)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = 12
-	label.TextStrokeTransparency = 0.15
-	label.TextColor3 = CFG.Col
-	label.Parent = billboard
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, 0, 1, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 12
+	lbl.TextStrokeTransparency = 0.15
+	lbl.TextColor3 = THEME.NeonSoft
+	lbl.Parent = bb
 
-	local box = nil
-	if HAS_DRAWING then
-		box = Drawing.new("Square")
-		box.Thickness = 1.5
-		box.Filled = false
-		box.Visible = false
-		box.Color = CFG.Col
-	end
-
-	ESP[player] = {
-		highlight = highlight,
-		billboard = billboard,
-		label = label,
-		box = box,
-	}
+	ESP[player] = { highlight = hl, billboard = bb, label = lbl }
 end
 
 for _, p in ipairs(Players:GetPlayers()) do
@@ -310,10 +313,7 @@ local savedLighting = {}
 
 local function setFPSBoost(enabled)
 	if enabled and not fpsApplied then
-		savedLighting = {
-			GlobalShadows = Lighting.GlobalShadows,
-			FogEnd = Lighting.FogEnd,
-		}
+		savedLighting = { GlobalShadows = Lighting.GlobalShadows, FogEnd = Lighting.FogEnd }
 		Lighting.GlobalShadows = false
 		Lighting.FogEnd = 1e6
 		for _, v in ipairs(workspace:GetDescendants()) do
@@ -332,34 +332,40 @@ local function setFPSBoost(enabled)
 	end
 end
 
--- ================= MIRA / AUTO SHOOT SEM DELAY =================
-local function isEnemy(player)
-	if not player or player == LP then return false end
-	if CFG.TeamCheck and LP.Team and player.Team and player.Team == LP.Team then
-		return false
-	end
-	return true
+-- ================= AUTO SHOOT INSTANTÂNEO (TELA INTEIRA, SEM PUXAR) =================
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+rayParams.IgnoreWater = true
+
+local function hasClearLOS(cam, part)
+	local origin = cam.CFrame.Position
+	local delta = part.Position - origin
+	local dist = delta.Magnitude
+	if dist <= 0.05 or dist > CFG.MaxDist then return false end
+	if cam.CFrame.LookVector:Dot(delta / dist) < CFG.MinForwardDot then return false end
+
+	rayParams.FilterDescendantsInstances = { LP.Character, cam }
+	local hit = workspace:Raycast(origin, delta, rayParams)
+	if not hit then return true end
+	return hit.Instance:IsDescendantOf(part.Parent)
 end
 
-local function getBestAimPart(cam)
-	local bestPart = nil
-	local bestDist = CFG.AimFOV
-	local center = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
+local function findInstantRival(cam)
+	local view = cam.ViewportSize
+	local bestPlayer, bestDist = nil, math.huge
 
 	for _, p in ipairs(Players:GetPlayers()) do
-		if isEnemy(p) then
-			local char = p.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			local part = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
-			if hum and hum.Health > 0 and part then
-				local dist3D = (part.Position - cam.CFrame.Position).Magnitude
-				if dist3D <= CFG.MaxDist then
-					local pos, onScreen = cam:WorldToViewportPoint(part.Position)
-					if onScreen and pos.Z > 0 then
-						local dist2D = (Vector2.new(pos.X, pos.Y) - center).Magnitude
-						if dist2D < bestDist then
-							bestDist = dist2D
-							bestPart = part
+		if isRival(p) then
+			local _, root, head = getAliveParts(p)
+			if root and head then
+				local pos, onScreen = cam:WorldToViewportPoint(head.Position)
+				local insideScreen = onScreen and pos.Z > 0 and pos.X >= 0 and pos.X <= view.X and pos.Y >= 0 and pos.Y <= view.Y
+				if (CFG.FullScreenArea and insideScreen) or insideScreen then
+					if hasClearLOS(cam, head) then
+						local dist3D = (root.Position - cam.CFrame.Position).Magnitude
+						if dist3D < bestDist then
+							bestDist = dist3D
+							bestPlayer = p
 						end
 					end
 				end
@@ -367,151 +373,63 @@ local function getBestAimPart(cam)
 		end
 	end
 
-	return bestPart
+	return bestPlayer
 end
-
-local function getQuickEnemy(cam)
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { LP.Character }
-
-	local hit = workspace:Raycast(cam.CFrame.Position, cam.CFrame.LookVector * CFG.MaxDist, params)
-	if hit and hit.Instance then
-		local model = hit.Instance:FindFirstAncestorOfClass("Model")
-		local p = model and Players:GetPlayerFromCharacter(model)
-		local hum = model and model:FindFirstChildOfClass("Humanoid")
-		if isEnemy(p) and hum and hum.Health > 0 then
-			return p
-		end
-	end
-
-	local center = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
-	for _, p in ipairs(Players:GetPlayers()) do
-		if isEnemy(p) then
-			local char = p.Character
-			local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head"))
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if root and hum and hum.Health > 0 then
-				local dist3D = (root.Position - cam.CFrame.Position).Magnitude
-				if dist3D <= CFG.MaxDist then
-					local pos, onScreen = cam:WorldToViewportPoint(root.Position)
-					if onScreen and pos.Z > 0 then
-						local dist2D = (Vector2.new(pos.X, pos.Y) - center).Magnitude
-						if dist2D <= CFG.HitboxRadius then
-							return p
-						end
-					end
-				end
-			end
-		end
-	end
-
-	return nil
-end
-
-local lastShot = 0
-local function fireInstantMobile()
-	if CFG.TriggerDelay > 0 and (os.clock() - lastShot) < CFG.TriggerDelay then
-		return
-	end
-	lastShot = os.clock()
-
-	local char = LP.Character
-	local tool = char and char:FindFirstChildOfClass("Tool")
-	if not tool then return end
-
-	pcall(function()
-		tool:Activate()
-	end)
-end
-
--- ================= AIMBOT (PRIORIDADE APÓS A CÂMARA) =================
-pcall(function() RunService:UnbindFromRenderStep("XitMobileAim") end)
-RunService:BindToRenderStep("XitMobileAim", Enum.RenderPriority.Camera.Value + 1, function()
-	if not CFG.Aimbot then return end
-	local cam = workspace.CurrentCamera
-	if not cam then return end
-
-	local target = getBestAimPart(cam)
-	if not target then return end
-
-	local desired = CFrame.lookAt(cam.CFrame.Position, target.Position)
-	cam.CFrame = cam.CFrame:Lerp(desired, math.clamp(CFG.AimSmooth, 0.1, 1))
-end)
-
--- ================= AUTO SHOOT (SEM DELAY NO HEARTBEAT) =================
-local currentAimed = nil
 
 RunService.Heartbeat:Connect(function()
 	local cam = workspace.CurrentCamera
-	if not cam or not CFG.AutoShoot then
-		currentAimed = nil
+	if not cam then return end
+
+	if not CFG.AutoShoot then
+		StatusLbl.Text = "Tela cheia | Auto: OFF"
 		return
 	end
 
-	local aimed = getQuickEnemy(cam)
-	currentAimed = aimed
+	local myChar = getAliveParts(LP)
+	local tool = myChar and myChar:FindFirstChildOfClass("Tool")
+	if not myChar or not tool then
+		StatusLbl.Text = "Sem arma | Auto: ON"
+		return
+	end
 
-	if aimed then
-		AimDot.BackgroundColor3 = CFG.AimCol
-		AimDot.BackgroundTransparency = 0.05
-		ShootInfo.Text = "PEGOU: " .. aimed.DisplayName
-		fireInstantMobile()
+	local rival = findInstantRival(cam)
+	if rival then
+		StatusLbl.Text = "Rival: " .. rival.DisplayName .. " | INSTA"
+		pcall(function()
+			tool:Activate()
+		end)
 	else
-		AimDot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		AimDot.BackgroundTransparency = 0.65
-		ShootInfo.Text = "SEM DELAY - mirando..."
+		StatusLbl.Text = "Aguardando rival | Auto: ON"
 	end
 end)
 
--- ================= ESP + FPS BOOST (RENDERSTEPPED) =================
+-- ESP Neon azul constante
 RunService.RenderStepped:Connect(function()
 	local cam = workspace.CurrentCamera
 	if not cam then return end
-
 	setFPSBoost(CFG.FPSBoost)
 
-	if not CFG.AutoShoot then
-		AimDot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		AimDot.BackgroundTransparency = 0.65
-		ShootInfo.Text = "Desativado"
-	end
-
-	local myChar = LP.Character
-	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	local _, myRoot = getAliveParts(LP)
 
 	for p, o in pairs(ESP) do
 		local show = false
-		local char = p.Character
-		local root = char and char:FindFirstChild("HumanoidRootPart")
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local char, root = getAliveParts(p)
 
-		if CFG.ESP and isEnemy(p) and char and root and hum and hum.Health > 0 then
+		if CFG.ESP and isRival(p) and char and root then
 			local dist = myRoot and (root.Position - myRoot.Position).Magnitude or 0
 			if dist <= CFG.MaxDist then
 				local pos, onScreen = cam:WorldToViewportPoint(root.Position)
 				if onScreen and pos.Z > 0 then
 					show = true
-					local color = (currentAimed == p) and CFG.AimCol or CFG.Col
-
 					o.highlight.Adornee = char
-					o.highlight.Enabled = CFG.Box
-					o.highlight.FillColor = color
-					o.highlight.OutlineColor = color
+					o.highlight.Enabled = true
+					o.highlight.FillColor = THEME.Neon
+					o.highlight.OutlineColor = THEME.NeonSoft
 
 					o.billboard.Adornee = root
 					o.billboard.Enabled = true
 					o.label.Text = CFG.Dist and string.format("%s [%.0fm]", p.DisplayName, dist) or p.DisplayName
-					o.label.TextColor3 = color
-
-					if o.box then
-						local sizeY = math.clamp(2200 / math.max(pos.Z, 1), 24, 240)
-						local sizeX = sizeY * 0.6
-						o.box.Visible = CFG.Box
-						o.box.Size = Vector2.new(sizeX, sizeY)
-						o.box.Position = Vector2.new(pos.X - sizeX * 0.5, pos.Y - sizeY * 0.5)
-						o.box.Color = color
-					end
+					o.label.TextColor3 = THEME.NeonSoft
 				end
 			end
 		end
@@ -521,9 +439,6 @@ RunService.RenderStepped:Connect(function()
 			o.highlight.Adornee = nil
 			o.billboard.Enabled = false
 			o.billboard.Adornee = nil
-			if o.box then
-				o.box.Visible = false
-			end
 		end
 	end
 end)
