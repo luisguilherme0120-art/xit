@@ -795,4 +795,211 @@ local function resolveSafeCameraCFrame(cam, myHead, desired)
 	rayParams.FilterDescendantsInstances = filterList
 
 	local hit = workspace:Raycast(pivot, toCam, rayParams)
-	if hit and is
+	if hit and isSolidHit(hit, nil) then
+		local safeDist = math.max(0.6, (hit.Position - pivot).Magnitude - 0.35)
+		local safePos = pivot + toCam.Unit * safeDist
+		return CFrame.lookAt(safePos, desired.Position)
+	end
+	return desired
+end
+
+local function getBestTarget(cam, myHead)
+	updateCenter(cam)
+	local camCf = cam.CFrame
+	local origin = camCf.Position
+	local lookVec = camCf.LookVector
+	local maxDist = CFG.MaxDist
+	local maxDistSq = maxDist * maxDist
+	local fovRadius = CFG.FovRadius
+
+	local best = nil
+	local bestScore = math.huge
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		if isRival(p) then
+			local c, root, head, aimPart = getAlive(p)
+			if c then
+				local rawDelta = aimPart.Position - origin
+				local rawDistSq = rawDelta.X * rawDelta.X + rawDelta.Y * rawDelta.Y + rawDelta.Z * rawDelta.Z
+				if rawDistSq <= maxDistSq * 1.35 then
+					local aimPos, dist = predictAimPos(origin, aimPart, root)
+					if dist <= maxDist then
+						local sp, onScreen = cam:WorldToViewportPoint(aimPos)
+						if onScreen and sp.Z > 0 then
+							local dx = sp.X - centerX
+							local dy = sp.Y - centerY
+							local screenDist = math.sqrt(dx * dx + dy * dy)
+							if screenDist <= fovRadius and hasLOS(cam, c, aimPos, origin, lookVec, myHead) then
+								local score = screenDist + (dist * 0.15)
+								if score < bestScore then
+									bestScore = score
+									best = {
+										player = p,
+										character = c,
+										root = root,
+										head = head,
+										aimPos = aimPos,
+										dist = dist,
+										screenDist = screenDist,
+									}
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return best
+end
+
+local cachedTarget = nil
+local lastShot = 0
+local scanAccum = 0
+local espAccum = 0
+
+local function updateESP(cam, myRoot, bestPlayer)
+	local maxDist = CFG.MaxDist
+	if not CFG.ESP then
+		hideAllESP()
+		return
+	end
+
+	for p, e in pairs(ESP) do
+		local show = false
+		local c, root, head = nil, nil, nil
+		if isRival(p) then
+			c, root, head = getAlive(p)
+			if c then
+				local dist = myRoot and (root.Position - myRoot.Position).Magnitude or 0
+				if dist <= maxDist then
+					local pos, onScreen = cam:WorldToViewportPoint(head.Position)
+					if onScreen and pos.Z > 0 then
+						show = true
+						local isBest = (bestPlayer == p)
+						if e.lastAdornee ~= c then
+							e.hl.Adornee = c
+							e.lastAdornee = c
+						end
+						if e.lastBest ~= isBest then
+							e.hl.FillColor = isBest and CFG.AccentPurple or CFG.Col
+							e.hl.OutlineColor = isBest and CFG.TextSoft or CFG.Outline
+							e.lastBest = isBest
+						end
+						e.hl.Enabled = true
+
+						if e.bb.Adornee ~= head then
+							e.bb.Adornee = head
+						end
+						e.bb.Enabled = true
+
+						local txt = string.format("%s [%.0fm]", p.DisplayName, dist)
+						if e.lastText ~= txt then
+							e.lbl.Text = txt
+							e.lastText = txt
+						end
+					end
+				end
+			end
+		end
+
+		if not show then
+			if e.hl.Enabled then e.hl.Enabled = false end
+			if e.lastAdornee ~= nil then
+				e.hl.Adornee = nil
+				e.lastAdornee = nil
+				e.lastBest = nil
+			end
+			if e.bb.Enabled then e.bb.Enabled = false end
+			if e.bb.Adornee ~= nil then e.bb.Adornee = nil end
+			e.lastText = ""
+		end
+	end
+end
+
+local canMouseClick = (type(mouse1press) == "function" and type(mouse1release) == "function")
+local mouseHeld = false
+local fireLockUntil = 0
+
+local function triggerFire(tool)
+	if not tool then return end
+	fireLockUntil = os.clock() + 0.08
+	pcall(function() tool:Activate() end)
+	if CFG.ForceMouseClick and canMouseClick then
+		pcall(mouse1press)
+		mouseHeld = true
+		task.delay(0.035, function()
+			if mouseHeld then
+				mouseHeld = false
+				pcall(mouse1release)
+			end
+		end)
+	end
+end
+
+local function isTargetAlignedForAuto(cam, target, myHead)
+	if not cam or not target or not target.aimPos then return false end
+	if not target.player or not target.player.Parent then return false end
+
+	local sp, onScreen = cam:WorldToViewportPoint(target.aimPos)
+	if not onScreen or sp.Z <= 0 then return false end
+	updateCenter(cam)
+
+	local dx = sp.X - centerX
+	local dy = sp.Y - centerY
+	if math.sqrt(dx * dx + dy * dy) > CFG.CrosshairGatePx then return false end
+
+	if not CFG.IgnoreLOS then
+		local origin = cam.CFrame.Position
+		local lookVec = cam.CFrame.LookVector
+		if not hasLOS(cam, target.character, target.aimPos, origin, lookVec, myHead) then
+			return false
+		end
+	end
+
+	return true
+end
+
+table.insert(conns, RunService.Heartbeat:Connect(function()
+	if not CFG.AutoShoot then
+		if mouseHeld and canMouseClick then
+			mouseHeld = false
+			pcall(mouse1release)
+		end
+		return
+	end
+
+	local now = os.clock()
+	if (now - lastShot) < CFG.FireCooldown then return end
+
+	local cam = workspace.CurrentCamera
+	local myChar, _, myHead = getAlive(LP)
+	local tool = myChar and myChar:FindFirstChildOfClass("Tool")
+	if not tool then
+		if mouseHeld and canMouseClick then
+			mouseHeld = false
+			pcall(mouse1release)
+		end
+		return
+	end
+
+	if cachedTarget and isTargetAlignedForAuto(cam, cachedTarget, myHead) then
+		lastShot = now
+		triggerFire(tool)
+	elseif mouseHeld and canMouseClick then
+		mouseHeld = false
+		pcall(mouse1release)
+	end
+end))
+
+table.insert(conns, RunService.RenderStepped:Connect(function(dt)
+	local cam = workspace.CurrentCamera
+	if not cam then return end
+
+	table.clear(aliveCache)
+	local _, myRoot, myHead = getAlive(LP)
+
+	local activeScan = CFG.FpsBoost and CFG.FpsBoostTargetInterval or CFG.TargetScanInterval
+	local idleScan = CFG.FpsBoost and CFG.FpsBoostIdleInterval or CFG.IdleScanInterval
+	local espInterval = CFG.FpsBoost
